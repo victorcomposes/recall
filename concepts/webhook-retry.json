@@ -1,0 +1,356 @@
+{
+  "id": "webhook-retry",
+  "track": "devops",
+  "title": "Webhook retry",
+  "why": "A webhook receiver that fails for a moment must not lose the event or create a duplicate order.",
+  "lesson": {
+    "title": "Webhook delivery with retry",
+    "subtitle": "At-least-once delivery, step by step",
+    "layout": "network",
+    "style": "blueprint",
+    "description": "A sender service publishes an event. A queue delivers it to a receiver API as a webhook. The first delivery fails, so the queue waits, backs off and retries until the receiver accepts it.",
+    "facts": {
+      "Pattern": "At-least-once delivery",
+      "Backoff": "2 s, then doubling",
+      "Retry limit": "5 attempts",
+      "Dedupe key": "Event id"
+    },
+    "kinds": {
+      "event": {
+        "label": "Event",
+        "color": "blue"
+      },
+      "webhook": {
+        "label": "Webhook",
+        "color": "amber"
+      },
+      "error": {
+        "label": "Error",
+        "color": "rose"
+      },
+      "write": {
+        "label": "DB write",
+        "color": "purple"
+      },
+      "ok": {
+        "label": "Success",
+        "color": "green"
+      }
+    },
+    "nodes": [
+      {
+        "id": "sender",
+        "label": "Sender service",
+        "sub": "10.0.1.5",
+        "icon": "server",
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "queue",
+        "label": "Delivery queue",
+        "sub": "mq.internal:5672",
+        "icon": "queue",
+        "x": 2,
+        "y": 0
+      },
+      {
+        "id": "receiver",
+        "label": "Receiver API",
+        "sub": "api.shop.test",
+        "icon": "api-gateway",
+        "x": 2,
+        "y": -2
+      },
+      {
+        "id": "db",
+        "label": "Orders DB",
+        "sub": "pg.internal:5432",
+        "icon": "database",
+        "x": 4,
+        "y": -2
+      }
+    ],
+    "links": [
+      {
+        "from": "sender",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "receiver"
+      },
+      {
+        "from": "receiver",
+        "to": "db"
+      }
+    ],
+    "steps": [
+      {
+        "title": "Publish the event",
+        "subtitle": "Sender hands over order.paid",
+        "body": "The sender service finishes a payment. It does not call the receiver itself. It puts an `order.paid` event on a queue and moves on.\n\nThe queue stores the event on disk before it answers, so the event survives a crash.",
+        "show": [
+          "sender",
+          "queue"
+        ],
+        "packets": [
+          {
+            "from": "sender",
+            "to": "queue",
+            "kind": "event",
+            "label": "order.paid",
+            "info": "PUBLISH order.paid id=evt_812",
+            "size": "412 B",
+            "time": "0 ms"
+          }
+        ],
+        "labels": [
+          {
+            "at": "queue",
+            "text": "event stored",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "info": {
+          "Event id": "evt_812",
+          "Delivery": "Queued",
+          "Attempt": "0 of 5"
+        }
+      },
+      {
+        "title": "First delivery fails",
+        "subtitle": "Receiver answers 503",
+        "body": "A worker reads the event and sends it to the receiver as a webhook. The receiver is overloaded and answers `503 Service Unavailable`.\n\nA 5xx answer means try again later. The queue keeps the event.",
+        "show": [
+          "receiver"
+        ],
+        "packets": [
+          {
+            "from": "queue",
+            "to": "receiver",
+            "kind": "webhook",
+            "label": "POST /hooks",
+            "info": "POST /hooks/orders attempt=1",
+            "size": "1.2 KB",
+            "time": "18 ms"
+          },
+          {
+            "from": "receiver",
+            "to": "queue",
+            "kind": "error",
+            "label": "503",
+            "info": "503 Service Unavailable",
+            "size": "96 B",
+            "time": "46 ms"
+          }
+        ],
+        "labels": [
+          {
+            "at": "receiver",
+            "text": "503 overloaded",
+            "tone": "error",
+            "icon": "alert"
+          }
+        ],
+        "status": {
+          "receiver": "error"
+        },
+        "info": {
+          "Event id": "evt_812",
+          "Delivery": "Failed",
+          "Attempt": "1 of 5"
+        },
+        "focus": [
+          "queue",
+          "receiver"
+        ]
+      },
+      {
+        "title": "Back off and wait",
+        "subtitle": "Wait 2 s before retrying",
+        "body": "The queue does not retry at once. A hammered receiver needs room to recover. The queue waits 2 seconds, then doubles the wait on each failure.",
+        "callout": {
+          "kind": "tip",
+          "title": "Why backoff",
+          "text": "Retries in lockstep make an outage worse. Growing waits spread the load."
+        },
+        "focus": [
+          "queue",
+          "receiver"
+        ],
+        "labels": [
+          {
+            "at": "queue",
+            "text": "wait 2 s",
+            "tone": "warn",
+            "icon": "hourglass"
+          }
+        ],
+        "status": {
+          "queue": "busy",
+          "receiver": "error"
+        },
+        "info": {
+          "Event id": "evt_812",
+          "Delivery": "Waiting",
+          "Next retry": "in 2 s",
+          "Attempt": "1 of 5"
+        }
+      },
+      {
+        "title": "Retry the delivery",
+        "subtitle": "Same event, second attempt",
+        "body": "The wait ends. The queue sends the same event again with the same event id. The receiver has recovered and accepts the request.",
+        "packets": [
+          {
+            "from": "queue",
+            "to": "receiver",
+            "kind": "webhook",
+            "label": "POST /hooks",
+            "info": "POST /hooks/orders attempt=2",
+            "size": "1.2 KB",
+            "time": "2.05 s"
+          }
+        ],
+        "labels": [
+          {
+            "at": "queue",
+            "text": "retry 2",
+            "tone": "info",
+            "icon": "retry"
+          }
+        ],
+        "info": {
+          "Event id": "evt_812",
+          "Delivery": "In flight",
+          "Attempt": "2 of 5"
+        },
+        "focus": [
+          "queue",
+          "receiver"
+        ]
+      },
+      {
+        "title": "Receiver stores it",
+        "subtitle": "Write once, using the event id",
+        "body": "The receiver writes the order to its database. It uses the event id as a unique key, so a repeated delivery never creates a second row.",
+        "callout": {
+          "kind": "idea",
+          "title": "Idempotency",
+          "text": "At-least-once delivery means duplicates can happen. The receiver must make them harmless."
+        },
+        "show": [
+          "db"
+        ],
+        "packets": [
+          {
+            "from": "receiver",
+            "to": "db",
+            "kind": "write",
+            "label": "INSERT",
+            "info": "INSERT orders (event_id = evt_812)",
+            "size": "320 B",
+            "time": "2.07 s"
+          }
+        ],
+        "labels": [
+          {
+            "at": "db",
+            "text": "1 row",
+            "tone": "ok",
+            "icon": "db"
+          }
+        ],
+        "info": {
+          "Event id": "evt_812",
+          "Delivery": "Processing",
+          "Row key": "evt_812"
+        },
+        "focus": [
+          "receiver",
+          "db"
+        ]
+      },
+      {
+        "title": "Delivery confirmed",
+        "subtitle": "Receiver answers 200 OK",
+        "body": "The receiver answers `200 OK`. The queue marks the event as delivered and removes it. The retry timer stops.",
+        "packets": [
+          {
+            "from": "receiver",
+            "to": "queue",
+            "kind": "ok",
+            "label": "200 OK",
+            "info": "200 OK evt_812 accepted",
+            "size": "88 B",
+            "time": "2.09 s"
+          }
+        ],
+        "labels": [
+          {
+            "at": "queue",
+            "text": "delivered",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "status": {
+          "queue": "ok",
+          "receiver": "ok",
+          "db": "ok"
+        },
+        "focus": "all",
+        "info": {
+          "Event id": "evt_812",
+          "Delivery": "Done",
+          "Attempt": "2 of 5"
+        }
+      }
+    ],
+    "summary": {
+      "title": "Delivered on attempt 2",
+      "subtitle": "One failure, one retry, no duplicate",
+      "body": "The first call failed with a 503. The queue waited 2 seconds and sent the same event again. The receiver stored it once and confirmed it.",
+      "rows": {
+        "Attempts": "2 of 5",
+        "Total delay": "2.09 s",
+        "Rows written": "1",
+        "Final status": "200 OK"
+      }
+    }
+  },
+  "cards": [
+    {
+      "id": "c1",
+      "q": "The sender publishes an event and the queue then crashes. Why is the event not lost?",
+      "a": "The queue stores the event on disk before it answers, so the event survives a crash.",
+      "step": 1
+    },
+    {
+      "id": "c2",
+      "q": "The receiver answers 503. What happens to the event?",
+      "a": "A 5xx answer means try again later. The queue keeps the event.",
+      "step": 2
+    },
+    {
+      "id": "c3",
+      "q": "Why does the queue wait before it retries, and how long does it wait?",
+      "a": "A hammered receiver needs room to recover. The queue waits 2 seconds, then doubles the wait on each failure.",
+      "step": 3
+    },
+    {
+      "id": "c4",
+      "q": "What goes wrong if every sender retries in lockstep?",
+      "a": "Retries in lockstep make an outage worse. Growing waits spread the load.",
+      "step": 3
+    },
+    {
+      "id": "c5",
+      "q": "Why does a repeated delivery never create a second order row?",
+      "a": "The receiver uses the event id as a unique key when it writes to the database.",
+      "step": 5
+    }
+  ]
+}

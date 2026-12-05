@@ -1,0 +1,225 @@
+[
+  {
+    "id": "blue-green-deploy",
+    "track": "devops",
+    "title": "Blue-green deployment",
+    "why": "When you plan a production release that must cut over fast and roll back fast, above all one that changes the database schema.",
+    "sources": [
+      "https://martinfowler.com/bliki/BlueGreenDeployment.html"
+    ],
+    "cards": [
+      {
+        "id": "c1",
+        "q": "What must green pass before you switch the router to it?",
+        "a": "The final stage of testing, run in green. You switch only once the software works there.",
+        "step": 2
+      },
+      {
+        "id": "c2",
+        "q": "What happens to traffic and to blue when you switch the router?",
+        "a": "All incoming requests go to green. Blue sits idle, still running the old version.",
+        "step": 3
+      },
+      {
+        "id": "c3",
+        "q": "Why is a blue-green rollback fast?",
+        "a": "Blue still runs the old version, so you only switch the router back to it.",
+        "step": 4
+      },
+      {
+        "id": "c4",
+        "q": "What does switching back to blue not fix by itself?",
+        "a": "Transactions that green took while it was live. Fowler suggests feeding both environments, or a read-only period before cut-over.",
+        "step": 4
+      },
+      {
+        "id": "c5",
+        "q": "Why deploy a schema change on its own, before the new application?",
+        "a": "A schema that supports both versions, deployed and checked alone, gives you a rollback point.",
+        "step": 5
+      },
+      {
+        "id": "c6",
+        "q": "When do you remove the schema support for the old version?",
+        "a": "Only after the upgrade has bedded down.",
+        "step": 7
+      }
+    ],
+    "steps": 7
+  },
+  {
+    "id": "cache-hit",
+    "track": "swe",
+    "title": "Cache hit",
+    "why": "A cache hit skips the slowest step of a request, so it decides how fast a read-heavy page feels.",
+    "cards": [
+      {
+        "id": "c1",
+        "q": "Why does the first visit to a product page take longer than the second?",
+        "a": "The first visit is a miss: the cache is empty, so the app queries the database, which takes about 48 ms. A hit skips that query.",
+        "step": 3
+      },
+      {
+        "id": "c2",
+        "q": "Why does the app save the result in the cache after it answers you?",
+        "a": "It saves the result for 60 seconds, so the next visitor does not pay for the query again.",
+        "step": 4
+      },
+      {
+        "id": "c3",
+        "q": "How much time does the cache save in this lesson, and where does the saving come from?",
+        "a": "It saves 48 ms. The miss took 69 ms, the hit took 21 ms, and the hit skips one database query.",
+        "step": 6
+      },
+      {
+        "id": "c4",
+        "q": "Why is the database still needed once the cache works?",
+        "a": "The database is the source of truth. The cache only holds copies of its answers.",
+        "step": 3
+      },
+      {
+        "id": "c5",
+        "q": "Under what conditions does a cache pay off most?",
+        "a": "When many users ask for the same data and the data changes slowly.",
+        "step": 6
+      }
+    ],
+    "steps": 6
+  },
+  {
+    "id": "oauth-pkce",
+    "track": "security",
+    "title": "OAuth code flow with PKCE",
+    "why": "When you build or review OAuth sign-in for a public client, such as a native app that cannot keep a client secret.",
+    "sources": [
+      "https://www.rfc-editor.org/rfc/rfc7636",
+      "https://www.rfc-editor.org/rfc/rfc6749"
+    ],
+    "cards": [
+      {
+        "id": "c1",
+        "q": "Why does the authorization request carry the code challenge and not the code verifier?",
+        "a": "The verifier must stay secret inside the app. With S256 the challenge cannot be used without the verifier.",
+        "step": 2
+      },
+      {
+        "id": "c2",
+        "q": "What breaks if a client sends its challenge with the plain method?",
+        "a": "With plain the challenge equals the verifier, so anyone who sees the authorization request has the secret.",
+        "step": 2
+      },
+      {
+        "id": "c3",
+        "q": "How can a malicious app on the same phone get the authorization code?",
+        "a": "It registers the same custom URI scheme as the real app, so the OS redirect can deliver the code to it.",
+        "step": 4
+      },
+      {
+        "id": "c4",
+        "q": "Without PKCE, what does an attacker gain from an intercepted authorization code?",
+        "a": "An access token: it redeems the code at the token endpoint. A native app's client secret is not confidential, so it does not stop this.",
+        "step": 5
+      },
+      {
+        "id": "c5",
+        "q": "What happens when an attacker redeems a stolen code under PKCE?",
+        "a": "The server transforms the verifier it receives, finds no match with the stored challenge, and returns invalid_grant.",
+        "step": 6
+      },
+      {
+        "id": "c6",
+        "q": "What does the server check before it gives the real app an access token?",
+        "a": "It computes BASE64URL(SHA256(code_verifier)) and compares it with the challenge it bound to the code.",
+        "step": 7
+      }
+    ],
+    "steps": 7
+  },
+  {
+    "id": "transactional-outbox",
+    "track": "swe",
+    "title": "Transactional outbox",
+    "why": "When a service saves a change to its database and must also publish a message about it to a broker.",
+    "sources": [
+      "https://microservices.io/patterns/data/transactional-outbox.html"
+    ],
+    "cards": [
+      {
+        "id": "c1",
+        "q": "What happens if a service commits its change and crashes before it sends the message?",
+        "a": "The change is saved but the message never leaves. The message is lost.",
+        "step": 1
+      },
+      {
+        "id": "c2",
+        "q": "What breaks if a service publishes inside a transaction that then rolls back?",
+        "a": "The consumer receives a message for a change that never committed. The message is invented.",
+        "step": 2
+      },
+      {
+        "id": "c3",
+        "q": "Why not wrap the database and the broker in one distributed transaction (2PC)?",
+        "a": "The database or the broker may not support 2PC, and it couples the service to both.",
+        "step": 2
+      },
+      {
+        "id": "c4",
+        "q": "Why must the outbox row go in the same transaction as the business change?",
+        "a": "Both rows commit or roll back together, so the message is stored if and only if the change commits.",
+        "step": 3
+      },
+      {
+        "id": "c5",
+        "q": "What happens when the relay crashes after it publishes and before it records the row as sent?",
+        "a": "On restart the relay finds the row still unsent and publishes the same message again.",
+        "step": 6
+      },
+      {
+        "id": "c6",
+        "q": "Why must the consumer stay idempotent even with an outbox?",
+        "a": "The relay and the broker can each deliver a message more than once. The consumer tracks processed message IDs and skips repeats.",
+        "step": 7
+      }
+    ],
+    "steps": 7
+  },
+  {
+    "id": "webhook-retry",
+    "track": "devops",
+    "title": "Webhook retry",
+    "why": "A webhook receiver that fails for a moment must not lose the event or create a duplicate order.",
+    "cards": [
+      {
+        "id": "c1",
+        "q": "The sender publishes an event and the queue then crashes. Why is the event not lost?",
+        "a": "The queue stores the event on disk before it answers, so the event survives a crash.",
+        "step": 1
+      },
+      {
+        "id": "c2",
+        "q": "The receiver answers 503. What happens to the event?",
+        "a": "A 5xx answer means try again later. The queue keeps the event.",
+        "step": 2
+      },
+      {
+        "id": "c3",
+        "q": "Why does the queue wait before it retries, and how long does it wait?",
+        "a": "A hammered receiver needs room to recover. The queue waits 2 seconds, then doubles the wait on each failure.",
+        "step": 3
+      },
+      {
+        "id": "c4",
+        "q": "What goes wrong if every sender retries in lockstep?",
+        "a": "Retries in lockstep make an outage worse. Growing waits spread the load.",
+        "step": 3
+      },
+      {
+        "id": "c5",
+        "q": "Why does a repeated delivery never create a second order row?",
+        "a": "The receiver uses the event id as a unique key when it writes to the database.",
+        "step": 5
+      }
+    ],
+    "steps": 6
+  }
+]

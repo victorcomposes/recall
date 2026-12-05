@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Recall</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#/">Recall</a>
+</header>
+<main id="app" class="wrap" tabindex="-1"></main>
+<footer class="foot">
+  <p class="muted">Progress lives in this browser only. Export it to keep a copy or move it.</p>
+  <div class="row">
+    <button type="button" id="export" class="ghost">Export</button>
+    <button type="button" id="import" class="ghost">Import</button>
+    <input type="file" id="importfile" accept="application/json,.json" hidden>
+  </div>
+  <p id="status" class="muted" role="status"></p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

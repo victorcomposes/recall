@@ -1,0 +1,418 @@
+{
+  "id": "oauth-pkce",
+  "track": "security",
+  "title": "OAuth code flow with PKCE",
+  "why": "When you build or review OAuth sign-in for a public client, such as a native app that cannot keep a client secret.",
+  "sources": [
+    "https://www.rfc-editor.org/rfc/rfc7636",
+    "https://www.rfc-editor.org/rfc/rfc6749"
+  ],
+  "lesson": {
+    "title": "OAuth code flow with PKCE",
+    "subtitle": "How a one-time verifier stops a stolen code",
+    "layout": "network",
+    "style": "blueprint",
+    "description": "A native app signs a user in with the OAuth 2.0 authorization code flow. A malicious app on the same phone registers the same redirect scheme and steals the code. PKCE makes the stolen code useless without a secret that never left the real app.",
+    "facts": {
+      "Spec": "RFC 7636, on RFC 6749",
+      "Protects": "Public clients",
+      "Stops": "Code interception",
+      "Method": "S256",
+      "Verifier": "43 to 128 characters",
+      "Sample values": "From RFC 7636 App. B"
+    },
+    "kinds": {
+      "auth": {
+        "label": "Authorization",
+        "color": "blue"
+      },
+      "code": {
+        "label": "Auth code",
+        "color": "amber"
+      },
+      "token": {
+        "label": "Token request",
+        "color": "purple"
+      },
+      "ok": {
+        "label": "Access token",
+        "color": "green"
+      },
+      "attack": {
+        "label": "Attack",
+        "color": "rose"
+      }
+    },
+    "nodes": [
+      {
+        "id": "app",
+        "label": "Native app",
+        "sub": "legitimate client",
+        "icon": "phone",
+        "col": 0,
+        "row": 0
+      },
+      {
+        "id": "browser",
+        "label": "Browser / OS",
+        "sub": "same phone",
+        "icon": "browser-window",
+        "col": 0,
+        "row": 3
+      },
+      {
+        "id": "evil",
+        "label": "Malicious app",
+        "sub": "same phone",
+        "icon": "phone",
+        "col": 0,
+        "row": 6
+      },
+      {
+        "id": "as",
+        "label": "Auth server",
+        "sub": "authorize + token",
+        "icon": "server",
+        "col": 3,
+        "row": 3
+      }
+    ],
+    "links": [
+      {
+        "from": "app",
+        "to": "browser",
+        "label": "OS API"
+      },
+      {
+        "from": "browser",
+        "to": "as",
+        "label": "TLS"
+      },
+      {
+        "from": "browser",
+        "to": "evil",
+        "label": "myapp://"
+      },
+      {
+        "from": "app",
+        "to": "as",
+        "label": "TLS"
+      },
+      {
+        "from": "evil",
+        "to": "as",
+        "label": "TLS"
+      }
+    ],
+    "steps": [
+      {
+        "title": "Make a verifier and its challenge",
+        "short": "Verifier and challenge",
+        "subtitle": "A new secret per request",
+        "body": "For each request the app creates a `code_verifier`: a high-entropy random string of 43 to 128 characters. RFC 7636 recommends 32 random octets, base64url-encoded (43 characters).\n\nThe app derives `code_challenge = BASE64URL(SHA256(code_verifier))`. This is the **S256** method.",
+        "show": [
+          "app"
+        ],
+        "focus": [
+          "app"
+        ],
+        "labels": [
+          {
+            "at": "app",
+            "text": "verifier: dBjftJeZ...",
+            "tone": "info",
+            "icon": "lock"
+          },
+          {
+            "at": "app",
+            "text": "challenge: E9Melhoa...",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "info": {
+          "Verifier": "dBjftJeZ...EjXk",
+          "Challenge": "E9Melhoa...w-cM"
+        }
+      },
+      {
+        "title": "Send the challenge, keep the verifier",
+        "short": "Send the challenge",
+        "subtitle": "Authorization request",
+        "body": "The authorization request carries `code_challenge` and `code_challenge_method=S256`. The verifier stays in the app.\n\nWith S256 the challenge cannot be used without the verifier. With **plain**, the challenge equals the verifier, so anyone who sees the request has the secret.",
+        "show": [
+          "browser",
+          "as"
+        ],
+        "packets": [
+          {
+            "path": [
+              "app",
+              "browser",
+              "as"
+            ],
+            "kind": "auth",
+            "label": "authorize + challenge",
+            "info": "code_challenge=E9Melhoa... method=S256"
+          }
+        ],
+        "labels": [
+          {
+            "at": "app",
+            "text": "verifier kept",
+            "tone": "info",
+            "icon": "lock"
+          }
+        ],
+        "info": {
+          "Sent": "challenge, S256",
+          "Kept": "verifier"
+        }
+      },
+      {
+        "title": "The server binds the challenge to the code",
+        "short": "Challenge bound",
+        "subtitle": "Authorization response",
+        "body": "The user signs in and approves. The server issues an authorization code and must associate the challenge and its method with it.\n\nIt redirects the browser to the app's custom URI scheme with the code.",
+        "packets": [
+          {
+            "from": "as",
+            "to": "browser",
+            "kind": "code",
+            "label": "302 code=Splx...",
+            "info": "302 to myapp://cb?code=SplxlOBe..."
+          }
+        ],
+        "labels": [
+          {
+            "at": "as",
+            "text": "code bound to challenge",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "info": {
+          "Code": "SplxlOBe... (sample)",
+          "Bound to code": "challenge + S256"
+        }
+      },
+      {
+        "title": "A malicious app catches the redirect",
+        "short": "Redirect hijacked",
+        "subtitle": "Code interception",
+        "body": "A malicious app on the same phone registered the same custom URI scheme. The OS lets more than one app claim it, so the redirect can hand the code to the attacker.\n\nThis hop runs between apps inside the OS, not over TLS.",
+        "show": [
+          "evil"
+        ],
+        "focus": [
+          "browser",
+          "app",
+          "evil"
+        ],
+        "status": {
+          "evil": "warn"
+        },
+        "packets": [
+          {
+            "from": "browser",
+            "to": "app",
+            "kind": "code",
+            "label": "myapp://cb?code",
+            "info": "Code delivered to the real app"
+          },
+          {
+            "from": "browser",
+            "to": "evil",
+            "kind": "attack",
+            "label": "myapp://cb?code",
+            "info": "Same code delivered to the attacker",
+            "together": true
+          }
+        ],
+        "labels": [
+          {
+            "at": "evil",
+            "text": "also owns myapp://",
+            "tone": "warn",
+            "icon": "alert"
+          }
+        ],
+        "info": {
+          "Attacker has": "the code",
+          "Attacker lacks": "the verifier"
+        }
+      },
+      {
+        "title": "Without PKCE, the code is enough",
+        "short": "Without PKCE",
+        "subtitle": "What the attacker gains",
+        "body": "Without PKCE the attacker sends the stolen code to the token endpoint and gets an **access token**.\n\nClient credentials do not stop it. Every install shares one `client_id`, and a secret in the app binary cannot be considered confidential.",
+        "focus": [
+          "evil",
+          "as"
+        ],
+        "status": {
+          "as": "error"
+        },
+        "packets": [
+          {
+            "from": "evil",
+            "to": "as",
+            "kind": "attack",
+            "label": "code only",
+            "info": "POST /token code=SplxlOBe..."
+          },
+          {
+            "from": "as",
+            "to": "evil",
+            "kind": "attack",
+            "label": "access token",
+            "info": "Access token issued to the attacker"
+          }
+        ],
+        "labels": [
+          {
+            "at": "evil",
+            "text": "gets access token",
+            "tone": "error",
+            "icon": "x"
+          }
+        ],
+        "info": {
+          "Flow": "No PKCE",
+          "Result": "Attacker has a token"
+        }
+      },
+      {
+        "title": "With PKCE, the stolen code fails",
+        "short": "With PKCE",
+        "subtitle": "Token endpoint check fails",
+        "body": "With PKCE the token request must carry the `code_verifier`. The attacker never saw it, so it can only guess.\n\nThe server transforms the verifier it receives and compares it with the stored challenge. They are not equal, so it returns `invalid_grant`.",
+        "focus": [
+          "evil",
+          "as"
+        ],
+        "status": {
+          "evil": "error"
+        },
+        "packets": [
+          {
+            "from": "evil",
+            "to": "as",
+            "kind": "attack",
+            "label": "code + guess",
+            "info": "code=SplxlOBe... code_verifier=(guess)"
+          },
+          {
+            "from": "as",
+            "to": "evil",
+            "kind": "attack",
+            "label": "invalid_grant",
+            "info": "error=invalid_grant"
+          }
+        ],
+        "labels": [
+          {
+            "at": "evil",
+            "text": "denied: invalid_grant",
+            "tone": "error",
+            "icon": "x"
+          }
+        ],
+        "info": {
+          "Flow": "PKCE, S256",
+          "Result": "Attacker denied"
+        }
+      },
+      {
+        "title": "The real app proves it holds the verifier",
+        "short": "Real app redeems",
+        "subtitle": "Token request with verifier",
+        "body": "The real app sends the code with its `code_verifier`. The server computes `BASE64URL(SHA256(code_verifier))` and compares it with the challenge bound to the code.\n\nThey match, so the server issues the access token.",
+        "focus": [
+          "app",
+          "as"
+        ],
+        "status": {
+          "app": "ok"
+        },
+        "packets": [
+          {
+            "from": "app",
+            "to": "as",
+            "kind": "token",
+            "label": "code + verifier",
+            "info": "code=SplxlOBe... code_verifier=dBjftJeZ..."
+          },
+          {
+            "from": "as",
+            "to": "app",
+            "kind": "ok",
+            "label": "access token",
+            "info": "Access token issued to the real app"
+          }
+        ],
+        "labels": [
+          {
+            "at": "as",
+            "text": "SHA256 matches",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "info": {
+          "Check": "S256(verifier) = challenge",
+          "Result": "Token issued"
+        }
+      }
+    ],
+    "summary": {
+      "title": "Only the verifier holder gets a token",
+      "subtitle": "PKCE with S256",
+      "body": "The code can leak through the OS redirect. The verifier never leaves the app, and only its hash travels through the browser.",
+      "rows": {
+        "Attacker": "invalid_grant",
+        "Real app": "Access token",
+        "Method": "S256"
+      }
+    }
+  },
+  "cards": [
+    {
+      "id": "c1",
+      "q": "Why does the authorization request carry the code challenge and not the code verifier?",
+      "a": "The verifier must stay secret inside the app. With S256 the challenge cannot be used without the verifier.",
+      "step": 2
+    },
+    {
+      "id": "c2",
+      "q": "What breaks if a client sends its challenge with the plain method?",
+      "a": "With plain the challenge equals the verifier, so anyone who sees the authorization request has the secret.",
+      "step": 2
+    },
+    {
+      "id": "c3",
+      "q": "How can a malicious app on the same phone get the authorization code?",
+      "a": "It registers the same custom URI scheme as the real app, so the OS redirect can deliver the code to it.",
+      "step": 4
+    },
+    {
+      "id": "c4",
+      "q": "Without PKCE, what does an attacker gain from an intercepted authorization code?",
+      "a": "An access token: it redeems the code at the token endpoint. A native app's client secret is not confidential, so it does not stop this.",
+      "step": 5
+    },
+    {
+      "id": "c5",
+      "q": "What happens when an attacker redeems a stolen code under PKCE?",
+      "a": "The server transforms the verifier it receives, finds no match with the stored challenge, and returns invalid_grant.",
+      "step": 6
+    },
+    {
+      "id": "c6",
+      "q": "What does the server check before it gives the real app an access token?",
+      "a": "It computes BASE64URL(SHA256(code_verifier)) and compares it with the challenge it bound to the code.",
+      "step": 7
+    }
+  ]
+}

@@ -1,0 +1,366 @@
+{
+  "id": "cache-hit",
+  "track": "swe",
+  "title": "Cache hit",
+  "why": "A cache hit skips the slowest step of a request, so it decides how fast a read-heavy page feels.",
+  "lesson": {
+    "title": "Cache miss then cache hit",
+    "subtitle": "Follow one product page through a cache, twice",
+    "layout": "lesson",
+    "style": "paper",
+    "meta": [
+      "6 min",
+      "Beginner"
+    ],
+    "kinds": {
+      "request": {
+        "label": "request",
+        "color": "amber"
+      },
+      "lookup": {
+        "label": "cache",
+        "color": "blue"
+      },
+      "response": {
+        "label": "response",
+        "color": "green"
+      },
+      "fill": {
+        "label": "fill",
+        "color": "purple"
+      }
+    },
+    "metrics": [
+      {
+        "id": "net",
+        "label": "Network",
+        "icon": "send"
+      },
+      {
+        "id": "cache",
+        "label": "Cache lookup",
+        "icon": "bolt"
+      },
+      {
+        "id": "db",
+        "label": "DB query",
+        "icon": "db"
+      },
+      {
+        "id": "total",
+        "label": "Total",
+        "icon": "clock"
+      }
+    ],
+    "outcomes": [
+      "What a cache miss costs",
+      "Why the app fills the cache",
+      "What a cache hit saves",
+      "When a cache helps most"
+    ],
+    "nodes": [
+      {
+        "id": "user",
+        "label": "You",
+        "icon": "user",
+        "x": 0,
+        "y": 2
+      },
+      {
+        "id": "app",
+        "label": "App server",
+        "icon": "server",
+        "x": 2,
+        "y": 0
+      },
+      {
+        "id": "cache",
+        "label": "Cache",
+        "icon": "cache",
+        "x": 2,
+        "y": -2
+      },
+      {
+        "id": "db",
+        "label": "Database",
+        "icon": "database",
+        "x": 4,
+        "y": 0
+      }
+    ],
+    "links": [
+      {
+        "from": "user",
+        "to": "app"
+      },
+      {
+        "from": "app",
+        "to": "cache"
+      },
+      {
+        "from": "app",
+        "to": "db"
+      }
+    ],
+    "steps": [
+      {
+        "title": "A request arrives",
+        "tag": "Setup",
+        "body": "You open a product page. Your browser asks the app server for `/product/42`. The app has to build the page from data.\n\nThe round trip over the network costs about 20 ms.",
+        "show": [
+          "user",
+          "app"
+        ],
+        "packets": [
+          {
+            "from": "user",
+            "to": "app",
+            "kind": "request",
+            "label": "GET /product/42"
+          }
+        ],
+        "metrics": {
+          "net": "20 ms",
+          "total": "20 ms"
+        },
+        "changed": [
+          "App server",
+          "Network: 20 ms"
+        ]
+      },
+      {
+        "title": "Look in the cache",
+        "tag": "Miss",
+        "body": "The app checks the cache first. A cache is a small, very fast store of recent answers. This is the first visit, so the cache is empty.\n\nAn empty answer is called a **miss**. The lookup itself is cheap: about 1 ms.",
+        "show": [
+          "cache"
+        ],
+        "packets": [
+          {
+            "from": "app",
+            "to": "cache",
+            "kind": "lookup",
+            "label": "GET product:42"
+          },
+          {
+            "from": "cache",
+            "to": "app",
+            "kind": "response",
+            "label": "miss"
+          }
+        ],
+        "labels": [
+          {
+            "at": "cache",
+            "text": "miss",
+            "tone": "warn",
+            "icon": "x"
+          }
+        ],
+        "metrics": {
+          "cache": "1 ms",
+          "total": "21 ms"
+        },
+        "changed": [
+          "Cache",
+          "Lookup: 1 ms"
+        ],
+        "focus": [
+          "app",
+          "cache"
+        ],
+        "short": "Look in the cache"
+      },
+      {
+        "title": "Ask the database",
+        "tag": "Slow path",
+        "body": "With no cached answer, the app runs a query on the database. The database reads from disk and joins several tables.\n\nThis is the slow step. It takes about 48 ms.",
+        "callout": {
+          "kind": "tip",
+          "title": "Side note",
+          "text": "The database is the source of truth. The cache only holds copies of its answers."
+        },
+        "show": [
+          "db"
+        ],
+        "packets": [
+          {
+            "from": "app",
+            "to": "db",
+            "kind": "request",
+            "label": "SELECT product"
+          },
+          {
+            "from": "db",
+            "to": "app",
+            "kind": "response",
+            "label": "1 row"
+          }
+        ],
+        "metrics": {
+          "db": "48 ms",
+          "total": "69 ms"
+        },
+        "changed": [
+          "Database",
+          "Query: 48 ms"
+        ],
+        "focus": [
+          "app",
+          "db"
+        ]
+      },
+      {
+        "title": "Fill the cache",
+        "tag": "Fill",
+        "body": "The app answers you. It also saves the result in the cache for 60 seconds, so the next visitor does not pay for the query again.",
+        "packets": [
+          {
+            "from": "app",
+            "to": "cache",
+            "kind": "fill",
+            "label": "SET product:42"
+          },
+          {
+            "from": "app",
+            "to": "user",
+            "kind": "response",
+            "label": "200 OK",
+            "together": true
+          }
+        ],
+        "labels": [
+          {
+            "at": "cache",
+            "text": "stored 60 s",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "status": {
+          "cache": "ok"
+        },
+        "metrics": {
+          "total": "69 ms"
+        },
+        "changed": [
+          "Cache holds product:42",
+          "Page sent: 69 ms"
+        ]
+      },
+      {
+        "title": "The second visit",
+        "tag": "Hit",
+        "body": "A second request arrives for the same page. The app asks the cache. This time the answer is there. That is a **hit**, and the database is never called.",
+        "callout": {
+          "kind": "idea",
+          "title": "Core point",
+          "text": "A hit skips the slow step. Most of the saved time is the database query."
+        },
+        "packets": [
+          {
+            "from": "user",
+            "to": "app",
+            "kind": "request",
+            "label": "GET /product/42"
+          },
+          {
+            "from": "app",
+            "to": "cache",
+            "kind": "lookup",
+            "label": "GET product:42"
+          },
+          {
+            "from": "cache",
+            "to": "app",
+            "kind": "response",
+            "label": "hit"
+          },
+          {
+            "from": "app",
+            "to": "user",
+            "kind": "response",
+            "label": "200 OK"
+          }
+        ],
+        "labels": [
+          {
+            "at": "cache",
+            "text": "hit",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "status": {
+          "cache": "ok"
+        },
+        "metrics": {
+          "net": "20 ms",
+          "cache": "1 ms",
+          "db": "skipped",
+          "total": "21 ms"
+        },
+        "changed": [
+          "Database skipped",
+          "Page sent: 21 ms"
+        ]
+      },
+      {
+        "title": "Hit versus miss",
+        "tag": "Recap",
+        "body": "The miss took 69 ms. The hit took 21 ms. The cache saved 48 ms by skipping one query.\n\nA cache helps most when many users ask for the same data and the data changes slowly.",
+        "focus": "all",
+        "labels": [
+          {
+            "at": "cache",
+            "text": "21 ms hit",
+            "tone": "ok",
+            "icon": "bolt"
+          },
+          {
+            "at": "db",
+            "text": "48 ms saved",
+            "tone": "info",
+            "icon": "clock"
+          }
+        ],
+        "changed": [
+          "Miss: 69 ms",
+          "Hit: 21 ms"
+        ]
+      }
+    ]
+  },
+  "cards": [
+    {
+      "id": "c1",
+      "q": "Why does the first visit to a product page take longer than the second?",
+      "a": "The first visit is a miss: the cache is empty, so the app queries the database, which takes about 48 ms. A hit skips that query.",
+      "step": 3
+    },
+    {
+      "id": "c2",
+      "q": "Why does the app save the result in the cache after it answers you?",
+      "a": "It saves the result for 60 seconds, so the next visitor does not pay for the query again.",
+      "step": 4
+    },
+    {
+      "id": "c3",
+      "q": "How much time does the cache save in this lesson, and where does the saving come from?",
+      "a": "It saves 48 ms. The miss took 69 ms, the hit took 21 ms, and the hit skips one database query.",
+      "step": 6
+    },
+    {
+      "id": "c4",
+      "q": "Why is the database still needed once the cache works?",
+      "a": "The database is the source of truth. The cache only holds copies of its answers.",
+      "step": 3
+    },
+    {
+      "id": "c5",
+      "q": "Under what conditions does a cache pay off most?",
+      "a": "When many users ask for the same data and the data changes slowly.",
+      "step": 6
+    }
+  ]
+}

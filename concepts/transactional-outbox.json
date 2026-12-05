@@ -1,0 +1,458 @@
+{
+  "id": "transactional-outbox",
+  "track": "swe",
+  "title": "Transactional outbox",
+  "why": "When a service saves a change to its database and must also publish a message about it to a broker.",
+  "sources": [
+    "https://microservices.io/patterns/data/transactional-outbox.html"
+  ],
+  "lesson": {
+    "title": "Transactional outbox",
+    "subtitle": "Save the change and its message in one transaction",
+    "layout": "network",
+    "style": "blueprint",
+    "description": "An order service saves an order and must publish OrderPlaced to a broker. Writing to the database and the broker separately can lose a message or send one for a change that never happened. The outbox stores the message in the same transaction, and a relay publishes it.",
+    "facts": {
+      "Problem": "Atomic DB update + send",
+      "No 2PC": "DB or broker may not support it",
+      "Guarantee": "Sent if and only if commit",
+      "Relay": "Polling or log tailing",
+      "Delivery": "May repeat a message",
+      "Consumer": "Must be idempotent"
+    },
+    "kinds": {
+      "write": {
+        "label": "DB write",
+        "color": "purple"
+      },
+      "msg": {
+        "label": "Message",
+        "color": "blue"
+      },
+      "read": {
+        "label": "Relay read",
+        "color": "teal"
+      },
+      "fail": {
+        "label": "Failure",
+        "color": "rose"
+      },
+      "dup": {
+        "label": "Duplicate",
+        "color": "amber"
+      }
+    },
+    "nodes": [
+      {
+        "id": "svc",
+        "label": "Order service",
+        "sub": "sender",
+        "icon": "server",
+        "col": 0,
+        "row": 0
+      },
+      {
+        "id": "db",
+        "label": "Database",
+        "sub": "orders + outbox",
+        "icon": "database",
+        "col": 0,
+        "row": 3
+      },
+      {
+        "id": "broker",
+        "label": "Message broker",
+        "sub": "orders topic",
+        "icon": "queue",
+        "col": 2,
+        "row": 0
+      },
+      {
+        "id": "relay",
+        "label": "Message relay",
+        "sub": "reads the outbox",
+        "icon": "function",
+        "col": 2,
+        "row": 3
+      },
+      {
+        "id": "consumer",
+        "label": "Consumer",
+        "sub": "billing service",
+        "icon": "container",
+        "col": 4,
+        "row": 0
+      }
+    ],
+    "links": [
+      {
+        "from": "svc",
+        "to": "db"
+      },
+      {
+        "from": "svc",
+        "to": "broker"
+      },
+      {
+        "from": "db",
+        "to": "relay"
+      },
+      {
+        "from": "relay",
+        "to": "broker"
+      },
+      {
+        "from": "broker",
+        "to": "consumer"
+      }
+    ],
+    "steps": [
+      {
+        "title": "Dual write: commit, then crash",
+        "short": "Commit, then crash",
+        "subtitle": "The message is lost",
+        "body": "The service commits the order, then sends `OrderPlaced` to the broker as a second write. Nothing ties the two writes together.\n\nIf the service crashes after the commit and before the send, the order exists but no message ever leaves. The message is **lost**.",
+        "show": [
+          "svc",
+          "db",
+          "broker",
+          "consumer"
+        ],
+        "status": {
+          "svc": "error"
+        },
+        "packets": [
+          {
+            "from": "svc",
+            "to": "db",
+            "kind": "write",
+            "label": "COMMIT order 42",
+            "info": "INSERT order 42; COMMIT"
+          },
+          {
+            "from": "svc",
+            "to": "broker",
+            "kind": "fail",
+            "label": "OrderPlaced 42",
+            "info": "Never sent: the service crashed after the commit",
+            "drop": true
+          }
+        ],
+        "labels": [
+          {
+            "at": "svc",
+            "text": "crash after commit",
+            "tone": "error",
+            "icon": "x"
+          },
+          {
+            "at": "consumer",
+            "text": "never hears of 42",
+            "tone": "warn",
+            "icon": "alert"
+          }
+        ],
+        "info": {
+          "Database": "order 42 saved",
+          "Broker": "nothing",
+          "Outcome": "Message lost"
+        }
+      },
+      {
+        "title": "Dual write: send, then roll back",
+        "short": "Send, then roll back",
+        "subtitle": "The message is invented",
+        "body": "Now the service sends the message in the middle of the transaction. There is no guarantee that the transaction will commit.\n\nIf it rolls back, the consumer still receives `OrderPlaced` for an order that does not exist. The message is **invented**.",
+        "callout": {
+          "kind": "note",
+          "title": "Why not 2PC",
+          "text": "A distributed transaction across the database and the broker is not an option: either may not support 2PC, and it couples the service to both."
+        },
+        "packets": [
+          {
+            "from": "svc",
+            "to": "broker",
+            "kind": "msg",
+            "label": "OrderPlaced 42",
+            "info": "Published before the transaction commits"
+          },
+          {
+            "from": "broker",
+            "to": "consumer",
+            "kind": "fail",
+            "label": "OrderPlaced 42",
+            "info": "Delivered for an order that will not exist"
+          },
+          {
+            "from": "svc",
+            "to": "db",
+            "kind": "fail",
+            "label": "ROLLBACK",
+            "info": "The transaction rolls back: order 42 is never saved"
+          }
+        ],
+        "labels": [
+          {
+            "at": "db",
+            "text": "order 42 rolled back",
+            "tone": "error",
+            "icon": "x"
+          },
+          {
+            "at": "consumer",
+            "text": "acts on a ghost order",
+            "tone": "error",
+            "icon": "alert"
+          }
+        ],
+        "status": {
+          "consumer": "error"
+        },
+        "info": {
+          "Database": "no order 42",
+          "Broker": "OrderPlaced 42",
+          "Outcome": "Message invented"
+        }
+      },
+      {
+        "title": "Write the outbox row in the same transaction",
+        "short": "Outbox row in the tx",
+        "subtitle": "One local transaction",
+        "body": "With the outbox, the service never talks to the broker. It inserts the message into an `outbox` table in the **same local transaction** that saves the order.\n\nBoth rows commit together or roll back together. So a message is stored if and only if the business change commits.",
+        "focus": [
+          "svc",
+          "db"
+        ],
+        "status": {
+          "db": "ok"
+        },
+        "packets": [
+          {
+            "from": "svc",
+            "to": "db",
+            "kind": "write",
+            "label": "order + outbox row",
+            "info": "BEGIN; INSERT order 42; INSERT outbox (id 42, OrderPlaced); COMMIT"
+          }
+        ],
+        "labels": [
+          {
+            "at": "db",
+            "text": "both rows or neither",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "info": {
+          "orders": "order 42",
+          "outbox": "id 42, unsent",
+          "Broker calls": "none"
+        }
+      },
+      {
+        "title": "The relay publishes the outbox row",
+        "short": "Relay publishes",
+        "subtitle": "A separate process sends it",
+        "body": "A separate process, the **message relay**, reads unsent rows from the outbox and publishes them to the broker. It can poll the table (polling publisher) or tail the transaction log.\n\nThe broker delivers `OrderPlaced 42` to the consumer.",
+        "show": [
+          "relay"
+        ],
+        "packets": [
+          {
+            "from": "db",
+            "to": "relay",
+            "kind": "read",
+            "label": "unsent row 42",
+            "info": "Read outbox row id 42 (not yet sent)"
+          },
+          {
+            "from": "relay",
+            "to": "broker",
+            "kind": "msg",
+            "label": "OrderPlaced 42",
+            "info": "Publish OrderPlaced, message id 42"
+          },
+          {
+            "from": "broker",
+            "to": "consumer",
+            "kind": "msg",
+            "label": "OrderPlaced 42",
+            "info": "Deliver OrderPlaced, message id 42"
+          }
+        ],
+        "labels": [
+          {
+            "at": "consumer",
+            "text": "processes 42",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "info": {
+          "outbox": "id 42, unsent",
+          "Published": "id 42"
+        }
+      },
+      {
+        "title": "The relay crashes before it records the send",
+        "short": "Relay crashes",
+        "subtitle": "Published, not recorded",
+        "body": "The relay published row 42. It crashes **after publishing and before recording** that the row was sent.\n\nIn the database, row 42 still looks unsent.",
+        "focus": [
+          "db",
+          "relay",
+          "broker"
+        ],
+        "status": {
+          "relay": "error"
+        },
+        "packets": [
+          {
+            "from": "relay",
+            "to": "db",
+            "kind": "fail",
+            "label": "mark 42 sent",
+            "info": "Never written: the relay crashed first",
+            "drop": true
+          }
+        ],
+        "labels": [
+          {
+            "at": "relay",
+            "text": "crash before mark",
+            "tone": "error",
+            "icon": "x"
+          },
+          {
+            "at": "db",
+            "text": "row 42 still unsent",
+            "tone": "warn",
+            "icon": "alert"
+          }
+        ],
+        "info": {
+          "outbox": "id 42, unsent",
+          "Broker": "already has 42"
+        }
+      },
+      {
+        "title": "The relay restarts and publishes again",
+        "short": "Published twice",
+        "subtitle": "Same message, second time",
+        "body": "When the relay restarts it finds row 42 unsent and **publishes it again**. The consumer receives `OrderPlaced 42` a second time.\n\nSo the outbox gives no lost and no invented messages, but a message can arrive more than once.",
+        "packets": [
+          {
+            "from": "db",
+            "to": "relay",
+            "kind": "read",
+            "label": "unsent row 42",
+            "info": "Read outbox row id 42 again"
+          },
+          {
+            "from": "relay",
+            "to": "broker",
+            "kind": "dup",
+            "label": "OrderPlaced 42",
+            "info": "Publish message id 42 a second time"
+          },
+          {
+            "from": "broker",
+            "to": "consumer",
+            "kind": "dup",
+            "label": "OrderPlaced 42",
+            "info": "Duplicate delivery of message id 42"
+          }
+        ],
+        "labels": [
+          {
+            "at": "consumer",
+            "text": "42 arrives twice",
+            "tone": "warn",
+            "icon": "retry"
+          }
+        ],
+        "status": {
+          "consumer": "warn"
+        },
+        "info": {
+          "Deliveries of 42": "2",
+          "Outcome": "Duplicate"
+        }
+      },
+      {
+        "title": "The consumer must be idempotent",
+        "short": "Idempotent consumer",
+        "subtitle": "Skip IDs already processed",
+        "body": "The relay can publish a message more than once, and a broker can also deliver a message more than once. So the consumer must be **idempotent**.\n\nOne way: track the IDs of messages already processed. The consumer sees id 42 again and skips it.",
+        "focus": [
+          "broker",
+          "consumer"
+        ],
+        "status": {
+          "consumer": "ok"
+        },
+        "labels": [
+          {
+            "at": "consumer",
+            "text": "id 42 seen: skip",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "info": {
+          "Processed IDs": "42",
+          "Effect of repeat": "none"
+        }
+      }
+    ],
+    "summary": {
+      "title": "Exactly the committed messages, maybe twice",
+      "subtitle": "Outbox + idempotent consumer",
+      "body": "The outbox row commits with the business change, so no message is lost or invented. The relay can repeat a message, so the consumer deduplicates by message ID.",
+      "rows": {
+        "Lost messages": "none",
+        "Invented messages": "none",
+        "Duplicates": "possible",
+        "Fix": "Idempotent consumer"
+      }
+    }
+  },
+  "cards": [
+    {
+      "id": "c1",
+      "q": "What happens if a service commits its change and crashes before it sends the message?",
+      "a": "The change is saved but the message never leaves. The message is lost.",
+      "step": 1
+    },
+    {
+      "id": "c2",
+      "q": "What breaks if a service publishes inside a transaction that then rolls back?",
+      "a": "The consumer receives a message for a change that never committed. The message is invented.",
+      "step": 2
+    },
+    {
+      "id": "c3",
+      "q": "Why not wrap the database and the broker in one distributed transaction (2PC)?",
+      "a": "The database or the broker may not support 2PC, and it couples the service to both.",
+      "step": 2
+    },
+    {
+      "id": "c4",
+      "q": "Why must the outbox row go in the same transaction as the business change?",
+      "a": "Both rows commit or roll back together, so the message is stored if and only if the change commits.",
+      "step": 3
+    },
+    {
+      "id": "c5",
+      "q": "What happens when the relay crashes after it publishes and before it records the row as sent?",
+      "a": "On restart the relay finds the row still unsent and publishes the same message again.",
+      "step": 6
+    },
+    {
+      "id": "c6",
+      "q": "Why must the consumer stay idempotent even with an outbox?",
+      "a": "The relay and the broker can each deliver a message more than once. The consumer tracks processed message IDs and skips repeats.",
+      "step": 7
+    }
+  ]
+}

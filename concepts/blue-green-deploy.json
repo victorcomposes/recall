@@ -1,0 +1,463 @@
+{
+  "id": "blue-green-deploy",
+  "track": "devops",
+  "title": "Blue-green deployment",
+  "why": "When you plan a production release that must cut over fast and roll back fast, above all one that changes the database schema.",
+  "sources": [
+    "https://martinfowler.com/bliki/BlueGreenDeployment.html"
+  ],
+  "lesson": {
+    "title": "Blue-green deployment",
+    "subtitle": "Two production environments and one router switch",
+    "layout": "lesson",
+    "style": "paper",
+    "meta": [
+      "5 min",
+      "Martin Fowler, 2010"
+    ],
+    "outcomes": [
+      "Why two environments cut downtime",
+      "What green must pass before the switch",
+      "How a rollback works and what it misses",
+      "How a schema change keeps rollback safe"
+    ],
+    "kinds": {
+      "req": {
+        "label": "User request",
+        "color": "amber"
+      },
+      "sql": {
+        "label": "Database call",
+        "color": "teal"
+      }
+    },
+    "metrics": [
+      {
+        "id": "live",
+        "label": "Live",
+        "icon": "bolt"
+      },
+      {
+        "id": "idle",
+        "label": "Idle",
+        "icon": "minus"
+      },
+      {
+        "id": "schema",
+        "label": "Schema supports",
+        "icon": "db"
+      },
+      {
+        "id": "rollback",
+        "label": "Rollback",
+        "icon": "retry"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "users",
+        "label": "Users",
+        "icon": "user",
+        "col": 0,
+        "row": 3
+      },
+      {
+        "id": "router",
+        "label": "Router",
+        "icon": "load-balancer",
+        "col": 2,
+        "row": 3
+      },
+      {
+        "id": "blue",
+        "label": "Blue",
+        "sub": "environment",
+        "icon": "server",
+        "col": 4,
+        "row": 0,
+        "tone": "blue"
+      },
+      {
+        "id": "green",
+        "label": "Green",
+        "sub": "environment",
+        "icon": "server",
+        "col": 4,
+        "row": 6,
+        "tone": "green"
+      },
+      {
+        "id": "db",
+        "label": "Shared database",
+        "icon": "database",
+        "col": 6,
+        "row": 3
+      }
+    ],
+    "links": [
+      {
+        "from": "users",
+        "to": "router"
+      },
+      {
+        "from": "router",
+        "to": "blue"
+      },
+      {
+        "from": "router",
+        "to": "green"
+      },
+      {
+        "from": "blue",
+        "to": "db"
+      },
+      {
+        "from": "green",
+        "to": "db"
+      }
+    ],
+    "steps": [
+      {
+        "title": "Blue is live",
+        "tag": "Start",
+        "body": "You run two production environments, as identical as possible. At any time one of them is live. Here **blue** runs v1 and the router sends every request to it.\n\nThey can be separate hardware, separate virtual machines, or zones of one environment with separate IP addresses.",
+        "show": [
+          "users",
+          "router",
+          "blue",
+          "green"
+        ],
+        "focus": "all",
+        "packets": [
+          {
+            "path": [
+              "users",
+              "router",
+              "blue"
+            ],
+            "kind": "req",
+            "label": "request"
+          }
+        ],
+        "labels": [
+          {
+            "at": "blue",
+            "text": "v1 live",
+            "tone": "ok",
+            "icon": "check"
+          },
+          {
+            "at": "green",
+            "text": "idle",
+            "tone": "info",
+            "icon": "minus"
+          }
+        ],
+        "metrics": {
+          "live": "Blue v1",
+          "idle": "Green"
+        },
+        "changed": [
+          "Blue: live, v1",
+          "Green: idle"
+        ]
+      },
+      {
+        "title": "Test the release in green",
+        "short": "Test in green",
+        "tag": "Gate",
+        "body": "You deploy v2 to **green** and run the final stage of testing there. No user request reaches green yet.\n\nYou switch only once the software works in green. That test is the gate before the switch.",
+        "focus": [
+          "router",
+          "blue",
+          "green"
+        ],
+        "status": {
+          "green": "busy"
+        },
+        "labels": [
+          {
+            "at": "green",
+            "text": "v2: final tests",
+            "tone": "warn",
+            "icon": "hourglass"
+          },
+          {
+            "at": "blue",
+            "text": "v1 still live",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "metrics": {
+          "idle": "Green v2"
+        },
+        "changed": [
+          "Green: v2 deployed",
+          "Final tests run in green"
+        ]
+      },
+      {
+        "title": "Switch the router to green",
+        "short": "Switch the router",
+        "tag": "Switch",
+        "body": "Green works, so you switch the router. All incoming requests now go to **green**, and blue is idle.\n\nThe cut-over is one router change, so it is fast. That keeps downtime low.",
+        "status": {
+          "green": "ok"
+        },
+        "packets": [
+          {
+            "path": [
+              "users",
+              "router",
+              "green"
+            ],
+            "kind": "req",
+            "label": "request"
+          }
+        ],
+        "labels": [
+          {
+            "at": "router",
+            "text": "all traffic: green",
+            "tone": "info",
+            "icon": "arrow"
+          },
+          {
+            "at": "blue",
+            "text": "idle, v1 kept",
+            "tone": "info",
+            "icon": "minus"
+          }
+        ],
+        "metrics": {
+          "live": "Green v2",
+          "idle": "Blue v1",
+          "rollback": "Ready"
+        },
+        "changed": [
+          "Green: live, v2",
+          "Blue: idle, v1"
+        ]
+      },
+      {
+        "title": "Roll back by switching back to blue",
+        "short": "Roll back",
+        "tag": "Rollback",
+        "body": "If anything goes wrong in green, you switch the router back to **blue**. Blue still runs v1, so the rollback is fast.\n\nThe switch alone does not handle transactions that green took while it was live.",
+        "callout": {
+          "kind": "warn",
+          "title": "Missed transactions",
+          "text": "Fowler names two options: feed transactions to both environments so blue stays a backup, or run in read-only mode for a while before cut-over, then switch to read-write."
+        },
+        "status": {
+          "green": "error"
+        },
+        "packets": [
+          {
+            "path": [
+              "users",
+              "router",
+              "blue"
+            ],
+            "kind": "req",
+            "label": "request"
+          }
+        ],
+        "labels": [
+          {
+            "at": "green",
+            "text": "fault found",
+            "tone": "error",
+            "icon": "x"
+          },
+          {
+            "at": "router",
+            "text": "switched back",
+            "tone": "warn",
+            "icon": "retry"
+          }
+        ],
+        "metrics": {
+          "live": "Blue v1",
+          "idle": "Green v2",
+          "rollback": "Used"
+        },
+        "changed": [
+          "Router: back to blue",
+          "Green's transactions: at risk"
+        ]
+      },
+      {
+        "title": "A schema change goes out first, alone",
+        "short": "Schema first",
+        "tag": "Schema",
+        "body": "Take a fresh release: v2 needs a schema change, and databases are often the challenge. The trick is to separate the schema deployment from the application upgrade.\n\nFirst apply a database refactoring so the schema supports **both v1 and v2**. Deploy it and check that everything works. Now you have a rollback point.",
+        "show": [
+          "db"
+        ],
+        "focus": [
+          "blue",
+          "green",
+          "db"
+        ],
+        "status": {
+          "db": "ok"
+        },
+        "packets": [
+          {
+            "from": "blue",
+            "to": "db",
+            "kind": "sql",
+            "label": "v1 queries"
+          }
+        ],
+        "labels": [
+          {
+            "at": "db",
+            "text": "schema: v1 and v2",
+            "tone": "ok",
+            "icon": "check"
+          },
+          {
+            "at": "blue",
+            "text": "v1 still works",
+            "tone": "ok",
+            "icon": "check"
+          }
+        ],
+        "metrics": {
+          "idle": "Green",
+          "schema": "v1 + v2",
+          "rollback": "Ready"
+        },
+        "changed": [
+          "Shared database",
+          "Schema supports v1 and v2"
+        ]
+      },
+      {
+        "title": "Then switch to the new application",
+        "short": "Then switch the app",
+        "tag": "Upgrade",
+        "body": "Only after the schema change is checked do you deploy v2 and switch the router to green.\n\nThe schema still supports v1, so blue stays a working rollback target.",
+        "focus": "all",
+        "status": {
+          "green": "ok"
+        },
+        "packets": [
+          {
+            "path": [
+              "users",
+              "router",
+              "green"
+            ],
+            "kind": "req",
+            "label": "request"
+          },
+          {
+            "from": "green",
+            "to": "db",
+            "kind": "sql",
+            "label": "v2 queries"
+          }
+        ],
+        "labels": [
+          {
+            "at": "green",
+            "text": "v2 live",
+            "tone": "ok",
+            "icon": "check"
+          },
+          {
+            "at": "blue",
+            "text": "v1 rollback target",
+            "tone": "info",
+            "icon": "retry"
+          }
+        ],
+        "metrics": {
+          "live": "Green v2",
+          "idle": "Blue v1"
+        },
+        "changed": [
+          "Green: live, v2",
+          "Blue: rollback target"
+        ]
+      },
+      {
+        "title": "Clean up, then blue stages the next release",
+        "short": "Clean up and cycle",
+        "tag": "Cycle",
+        "body": "When the upgrade has bedded down, you remove the database support for v1.\n\nOnce green is stable, blue becomes the staging environment for the next release. Each environment cycles through live, previous version for rollback, and staging.",
+        "callout": {
+          "kind": "idea",
+          "title": "Bonus",
+          "text": "The switch is the same mechanism a hot standby needs, so each release also tests your disaster-recovery procedure."
+        },
+        "focus": "all",
+        "labels": [
+          {
+            "at": "db",
+            "text": "v1 support removed",
+            "tone": "info",
+            "icon": "minus"
+          },
+          {
+            "at": "blue",
+            "text": "staging next",
+            "tone": "info",
+            "icon": "layers"
+          }
+        ],
+        "metrics": {
+          "schema": "v2 only",
+          "idle": "Blue: staging",
+          "rollback": ""
+        },
+        "changed": [
+          "Schema: v2 only",
+          "Blue: staging"
+        ]
+      }
+    ]
+  },
+  "cards": [
+    {
+      "id": "c1",
+      "q": "What must green pass before you switch the router to it?",
+      "a": "The final stage of testing, run in green. You switch only once the software works there.",
+      "step": 2
+    },
+    {
+      "id": "c2",
+      "q": "What happens to traffic and to blue when you switch the router?",
+      "a": "All incoming requests go to green. Blue sits idle, still running the old version.",
+      "step": 3
+    },
+    {
+      "id": "c3",
+      "q": "Why is a blue-green rollback fast?",
+      "a": "Blue still runs the old version, so you only switch the router back to it.",
+      "step": 4
+    },
+    {
+      "id": "c4",
+      "q": "What does switching back to blue not fix by itself?",
+      "a": "Transactions that green took while it was live. Fowler suggests feeding both environments, or a read-only period before cut-over.",
+      "step": 4
+    },
+    {
+      "id": "c5",
+      "q": "Why deploy a schema change on its own, before the new application?",
+      "a": "A schema that supports both versions, deployed and checked alone, gives you a rollback point.",
+      "step": 5
+    },
+    {
+      "id": "c6",
+      "q": "When do you remove the schema support for the old version?",
+      "a": "Only after the upgrade has bedded down.",
+      "step": 7
+    }
+  ]
+}
